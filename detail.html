@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>제품 상세 정보</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h1>제품 상세</h1>
+  <div id="product-detail"></div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+    import {
+      getFirestore, doc, getDoc, updateDoc, arrayUnion,
+      getDocs, collection, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+    import {
+      getStorage, ref, uploadBytes, getDownloadURL, deleteObject
+    } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-storage.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCHbLVaOQ7ZsFF3in0aBF0JmV8BAO5IG2o",
+      authDomain: "greon-app-928d5.firebaseapp.com",
+      projectId: "greon-app-928d5",
+      storageBucket: "greon-app-928d5.firebasestorage.app",
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+    const productDetail = document.getElementById("product-detail");
+
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get("id");
+
+    if (!id) {
+      productDetail.innerText = "잘못된 접근입니다.";
+      throw new Error("No product ID");
+    }
+
+    const auth = getAuth(app);
+    await signInAnonymously(auth);
+
+    async function fetchProductData() {
+      try {
+        const docRef = doc(db, "products", id);
+        const docSnap = await getDoc(docRef);
+        if (!docSnap.exists()) {
+          productDetail.innerText = "존재하지 않는 제품입니다.";
+          return;
+        }
+
+        const data = docSnap.data();
+        const imagesHTML = Array.isArray(data.images)
+          ? data.images.map((url, idx) => `
+              <div>
+                <img src="${url}" alt="image-${idx}" style="width:200px;"><br/>
+                <button onclick="window.deleteImage(${idx})">삭제</button>
+              </div>
+            `).join('')
+          : "";
+
+        const categorySelectHTML = await renderCategorySelect(data.categories?.[0]);
+
+        productDetail.innerHTML = `
+          <h2>제품명 수정</h2>
+          <input type="text" id="name-input" value="${data.name}" /><br/>
+          <button onclick="window.updateName()">이름 수정</button>
+
+          <h3>설명 수정</h3>
+          <textarea id="desc-input" rows="4" cols="50">${data.description}</textarea><br/>
+          <button onclick="window.updateDescription()">설명 수정</button>
+
+          <h3>가격 수정</h3>
+          <input type="number" id="price-input" value="${data.price ?? 0}" min="0" /><br/>
+          <button onclick="window.updatePrice()">가격 수정</button>
+
+          <h3>카테고리 수정</h3>
+          ${categorySelectHTML}
+          <button onclick="window.updateCategory()">카테고리 수정</button>
+
+          <h3>이미지 목록</h3>
+          ${imagesHTML}
+
+          <h3>이미지 추가</h3>
+          <input type="file" id="image-file" accept="image/*" /><br/>
+          <button onclick="window.uploadImage()">이미지 업로드</button>
+        `;
+      } catch (err) {
+        console.error("상세 정보 로딩 실패:", err);
+        productDetail.innerText = "상세 정보 로딩 중 오류가 발생했습니다.";
+      }
+    }
+
+    async function renderCategorySelect(selectedId = "") {
+      const snapshot = await getDocs(collection(db, "categories"));
+      let options = "";
+
+      snapshot.forEach(doc => {
+        const name = doc.data().name || "이름 없음";
+        const selected = doc.id === selectedId ? "selected" : "";
+        options += `<option value="${doc.id}" ${selected}>${name}</option>`;
+      });
+
+      return `<select id="category-select">${options}</select>`;
+    }
+
+    window.updateDescription = async () => {
+      const newDesc = document.getElementById("desc-input").value;
+      try {
+        const productRef = doc(db, "products", id);
+        await updateDoc(productRef, {
+          description: newDesc,
+          updatedAt: serverTimestamp()
+        });
+        alert("설명이 수정되었습니다!");
+      } catch (err) {
+        console.error("설명 수정 실패:", err);
+        alert("설명 수정 중 오류가 발생했습니다.");
+      }
+    };
+
+    window.updateName = async () => {
+      const newName = document.getElementById("name-input").value;
+      try {
+        const productRef = doc(db, "products", id);
+        await updateDoc(productRef, {
+          name: newName,
+          updatedAt: serverTimestamp()
+        });
+        alert("이름이 수정되었습니다!");
+      } catch (err) {
+        console.error("이름 수정 실패:", err);
+        alert("이름 수정 중 오류가 발생했습니다.");
+      }
+    };
+
+    window.updatePrice = async () => {
+      const newPrice = parseInt(document.getElementById("price-input").value, 10);
+      if (isNaN(newPrice) || newPrice < 0) {
+        alert("유효한 가격을 입력하세요.");
+        return;
+      }
+      try {
+        const productRef = doc(db, "products", id);
+        await updateDoc(productRef, {
+          price: newPrice,
+          updatedAt: serverTimestamp()
+        });
+        alert("가격이 수정되었습니다!");
+      } catch (err) {
+        console.error("가격 수정 실패:", err);
+        alert("가격 수정 중 오류가 발생했습니다.");
+      }
+    };
+
+    window.updateCategory = async () => {
+      const selectedCategoryId = document.getElementById("category-select").value;
+      try {
+        const productRef = doc(db, "products", id);
+        await updateDoc(productRef, {
+          categories: [selectedCategoryId],
+          updatedAt: serverTimestamp()
+        });
+        alert("카테고리가 수정되었습니다!");
+      } catch (err) {
+        console.error("카테고리 수정 실패:", err);
+        alert("카테고리 수정 중 오류가 발생했습니다.");
+      }
+    };
+
+    window.deleteImage = async (index) => {
+      try {
+        const productRef = doc(db, "products", id);
+        const docSnap = await getDoc(productRef);
+        const images = docSnap.data().images || [];
+
+        if (index < 0 || index >= images.length) {
+          alert("유효하지 않은 이미지 번호입니다.");
+          return;
+        }
+
+        const imageUrlToDelete = images[index];
+        const updatedImages = [...images.slice(0, index), ...images.slice(index + 1)];
+
+        await updateDoc(productRef, {
+          images: updatedImages,
+          updatedAt: serverTimestamp()
+        });
+
+        try {
+          const imagePath = decodeURIComponent(imageUrlToDelete.split('/o/')[1].split('?')[0]);
+          const imageStorageRef = ref(storage, imagePath);
+          await deleteObject(imageStorageRef);
+        } catch (storageErr) {
+          console.warn("Storage 이미지 삭제 실패:", storageErr);
+        }
+
+        alert("이미지가 삭제되었습니다.");
+        location.reload();
+      } catch (err) {
+        console.error("이미지 삭제 실패:", err);
+        alert("이미지 삭제 중 오류가 발생했습니다.");
+      }
+    };
+
+    window.uploadImage = async () => {
+      try {
+        const fileInput = document.getElementById("image-file");
+        const file = fileInput?.files?.[0];
+
+        if (!file) {
+          alert("파일을 선택하세요.");
+          return;
+        }
+
+        const safeName = file.name.replace(/[^a-zA-Z0-9.]/g, "_");
+        const fileName = `${Date.now()}_${safeName}`;
+        const filePath = `product_picture/${fileName}`;
+
+        const storageRef = ref(storage, filePath);
+        const snapshot = await uploadBytes(storageRef, file);
+        const downloadURL = await getDownloadURL(snapshot.ref);
+
+        const productRef = doc(db, "products", id);
+        await updateDoc(productRef, {
+          images: arrayUnion(downloadURL),
+          updatedAt: serverTimestamp()
+        });
+
+        alert("이미지가 업로드되었습니다!");
+        location.reload();
+      } catch (error) {
+        console.error("이미지 업로드 실패:", error);
+        alert(`업로드 실패: ${error.message || "알 수 없는 오류"}`);
+      }
+    };
+
+    fetchProductData();
+  </script>
+</body>
+</html>

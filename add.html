@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>제품 추가</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h1>➕ 새 제품 등록</h1>
+  <div id="add-form">
+    <label>제품명: <input type="text" id="name-input" /></label><br />
+    <label>설명: <textarea id="desc-input" rows="4" cols="50"></textarea></label><br />
+    <label>가격: <input type="number" id="price-input" min="0" /></label><br />
+    <label>카테고리 선택:
+      <select id="category-select"></select>
+    </label><br />
+    <label>이미지 업로드: <input type="file" id="image-file" accept="image/*" /></label><br />
+    <button onclick="addProduct()">제품 등록</button>
+    <p id="status-message"></p>
+  </div>
+
+  <!-- Firebase SDK (모듈 형식) -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js";
+    import { getFirestore, collection, addDoc, updateDoc, doc, arrayUnion, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-storage.js";
+    import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.22.2/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCHbLVaOQ7ZsFF3in0aBF0JmV8BAO5IG2o",
+      authDomain: "greon-app-928d5.firebaseapp.com",
+      projectId: "greon-app-928d5",
+      storageBucket: "greon-app-928d5.firebasestorage.app"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const storage = getStorage(app);
+    const auth = getAuth(app);
+
+    await signInAnonymously(auth);
+
+    const categorySelect = document.getElementById("category-select");
+    const fetchCategories = async () => {
+      const snapshot = await getDocs(collection(db, "categories"));
+      snapshot.forEach(doc => {
+        const data = doc.data();
+        const option = document.createElement("option");
+        option.value = doc.id;
+        option.textContent = data.name;
+        categorySelect.appendChild(option);
+      });
+    };
+
+    await fetchCategories();
+
+    window.addProduct = async () => {
+      const name = document.getElementById("name-input").value.trim();
+      const description = document.getElementById("desc-input").value.trim();
+      const price = parseInt(document.getElementById("price-input").value, 10);
+      const categoryId = document.getElementById("category-select").value;
+      const file = document.getElementById("image-file").files[0];
+      const status = document.getElementById("status-message");
+
+      if (!name || !description || isNaN(price) || !file || !categoryId) {
+        alert("모든 항목을 채워주세요.");
+        return;
+      }
+
+      try {
+        status.innerText = "제품을 등록 중입니다...";
+
+        // Firestore 문서 생성
+        const docRef = await addDoc(collection(db, "products"), {
+          name,
+          description,
+          price,
+          images: [],
+          isActive: true,
+          categories: [doc(db, "categories", categoryId)],
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+
+        // 이미지 업로드
+        const safeName = file.name.replace(/[^a-zA-Z0-9.]/g, "_");
+        const fileName = `${Date.now()}_${safeName}`;
+        const filePath = `product_picture/${fileName}`;
+        const storageRef = ref(storage, filePath);
+        const snapshot = await uploadBytes(storageRef, file);
+        const downloadURL = await getDownloadURL(snapshot.ref);
+
+        // 이미지 URL 추가
+        await updateDoc(docRef, {
+          images: arrayUnion(downloadURL),
+          updatedAt: serverTimestamp()
+        });
+
+        status.innerText = "✅ 제품이 성공적으로 등록되었습니다!";
+        alert("제품 등록 완료!");
+        window.location.href = "index.html";
+      } catch (err) {
+        console.error("🔥 제품 등록 실패:", err);
+        alert("제품 등록 중 오류 발생");
+        status.innerText = "❌ 오류가 발생했습니다.";
+      }
+    };
+  </script>
+</body>
+</html>
